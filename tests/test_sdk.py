@@ -1201,6 +1201,7 @@ def test_emoji_delete_forwards_keep_desc_argument():
         return await ctx.emoji.delete_emoji("hash-demo", keep_desc=False)
 
     result = asyncio.run(main())
+    assert isinstance(result, dict)
 
     assert result["keep_desc"] is False
     assert captured["method"] == "cap.call"
@@ -1396,7 +1397,9 @@ def test_dynamic_api_helpers_can_sync_and_dispatch() -> None:
         assert method == "cap.call"
         assert plugin_id == "demo"
         assert payload is not None
-        captured.update(payload["args"])
+        args = payload["args"]
+        assert isinstance(args, dict)
+        captured.update(args)
         return {"success": True, "count": 1, "offlined": 0}
 
     async def dynamic_handler(value: str) -> str:
@@ -1423,5 +1426,11 @@ def test_dynamic_api_helpers_can_sync_and_dispatch() -> None:
     assert result == "echo:hello"
     assert synced is True
     assert captured["offline_reason"] == "mcp server closed"
-    assert captured["apis"][0]["name"] == "dynamic.echo"
-    assert captured["apis"][0]["metadata"]["version"] == "2"
+    apis = captured["apis"]
+    assert isinstance(apis, list)
+    first_api = apis[0]
+    assert isinstance(first_api, dict)
+    assert first_api["name"] == "dynamic.echo"
+    metadata = first_api["metadata"]
+    assert isinstance(metadata, dict)
+    assert metadata["version"] == "2"

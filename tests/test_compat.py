@@ -13,6 +13,7 @@ import sys
 import types
 import warnings
 from pathlib import Path
+from typing import Protocol, cast
 
 import pytest
 
@@ -467,10 +468,13 @@ class TestLegacyPluginAdapter:
             def model_dump(self) -> dict[str, object]:
                 return {"bot": {"name": "MaiBot", "admin_id": "12345"}}
 
+        class _RuntimeConfigModule(Protocol):
+            global_config: object
+
         src_module = types.ModuleType("src")
         config_package = types.ModuleType("src.config")
         runtime_config = types.ModuleType("src.config.config")
-        runtime_config.global_config = _DummyGlobalConfig()
+        cast(_RuntimeConfigModule, runtime_config).global_config = _DummyGlobalConfig()
 
         monkeypatch.setitem(sys.modules, "src", src_module)
         monkeypatch.setitem(sys.modules, "src.config", config_package)
