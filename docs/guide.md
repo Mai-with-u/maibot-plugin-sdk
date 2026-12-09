@@ -1730,10 +1730,27 @@ tool = self.ctx.tool
 | 方法 | 说明 |
 |------|------|
 | `await tool.get_definitions()` | 获取 LLM 可用的工具定义列表 |
+| `await tool.set_builtin_tool_block_rule(rule_id, scope=..., tool_names=[...])` | 新增或替换本插件的 MaiSaka 内置工具禁用规则 |
+| `await tool.remove_builtin_tool_block_rule(rule_id)` | 撤销本插件的指定规则 |
 
 返回的列表中每个元素包含 `name` 和 `definition` 字段。
 
 `tool.get_definitions()` 会直接返回工具定义列表，不需要再从 RPC 结果里手动读取 `tools` 字段。
+
+设置或撤销规则需要在插件清单的 `capabilities` 中声明 `tool.manage_builtin_blocks`，并使用支持该能力的 Host。
+
+```python
+await self.ctx.tool.set_builtin_tool_block_rule(
+    "qq-group-memory",
+    scope={"platform": "qq", "chat_type": "group"},
+    tool_names=["query_memory"],
+)
+await self.ctx.tool.remove_builtin_tool_block_rule("qq-group-memory")
+```
+
+范围支持 `platform`、`chat_type`（`group` 或 `private`）和真实的 `session_id`。同一规则的条件同时匹配才生效。例如 `{"chat_type": "group"}` 包含所有平台的群聊，`{"platform": "qq"}` 包含 QQ 群聊和私聊。全局规则使用显式的 `scope="global"`。每条规则至少包含一个原生工具名称。
+
+规则在插件成功加载后生效，在插件卸载或 Runner 断开时清除。多个插件的禁用规则累加，同名规则只在同一插件内替换。工具已开始执行时，本次执行会继续，后续调用按最新规则判断。
 
 ### Statistics -- 本机统计
 

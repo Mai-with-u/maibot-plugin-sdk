@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [2.24.0] - 2026-12-09
+
+### 主要功能
+
+- Tool：新增 `ctx.tool.set_builtin_tool_block_rule()` 和 `remove_builtin_tool_block_rule()`，支持按平台、群聊或私聊、具体会话动态禁用 MaiSaka 内置工具，也可显式设置全局规则。
+
+### 细节
+
+- 权限：插件清单需声明 `tool.manage_builtin_blocks`，并搭配支持该能力的 MaiBot Host。
+- 规则按插件隔离。同一规则 ID 可原子替换，插件卸载或 Runner 断开时会清除对应规则。
+
 ## [2.23.0] - 2026-11-14
 
 ### 主要功能

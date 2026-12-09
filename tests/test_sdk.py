@@ -666,7 +666,7 @@ def test_capability_classes_importable():
 def test_version():
     import maibot_sdk
 
-    assert maibot_sdk.__version__ == "2.23.0"
+    assert maibot_sdk.__version__ == "2.24.0"
 
 
 def test_llm_generate_omits_unset_generation_options():
@@ -795,6 +795,39 @@ def test_component_capability_normalizes_lowercase_component_type():
     asyncio.run(main())
 
     assert captured["component_type"] == "EVENT_HANDLER"
+
+
+def test_tool_capability_sets_and_removes_builtin_block_rules():
+    from maibot_sdk.context import PluginContext
+
+    requests = []
+
+    async def fake_rpc_call(method: str, plugin_id: str = "", payload: dict | None = None):
+        assert method == "cap.call"
+        assert plugin_id == "demo"
+        requests.append(payload)
+        return {"success": True, "result": None}
+
+    async def main() -> None:
+        ctx = PluginContext(plugin_id="demo", rpc_call=fake_rpc_call)
+        await ctx.tool.set_builtin_tool_block_rule(
+            "qq-groups", scope={"platform": "qq", "chat_type": "group"}, tool_names=("wait",)
+        )
+        await ctx.tool.remove_builtin_tool_block_rule("qq-groups")
+
+    asyncio.run(main())
+    assert requests == [
+        {
+            "capability": "tool.manage_builtin_blocks",
+            "args": {
+                "action": "set",
+                "rule_id": "qq-groups",
+                "scope": {"platform": "qq", "chat_type": "group"},
+                "tool_names": ["wait"],
+            },
+        },
+        {"capability": "tool.manage_builtin_blocks", "args": {"action": "remove", "rule_id": "qq-groups"}},
+    ]
 
 
 def test_component_capability_forwards_api_version():
