@@ -1,7 +1,7 @@
 """旧版配置类型定义 (兼容层)"""
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass
@@ -20,6 +20,9 @@ class ConfigField:
     label: str | None = None
     placeholder: str | None = None
     hint: str | None = None
+    hint_display: Literal["inline", "popover"] | None = None
+    copy_text: str | None = None
+    copy_label: str | None = None
     icon: str | None = None
     hidden: bool = False
     disabled: bool = False
@@ -54,7 +57,7 @@ class ConfigField:
         return "text"
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data: dict[str, Any] = {
             "type": self.type.__name__ if isinstance(self.type, type) else str(self.type),
             "default": self.default,
             "description": self.description,
@@ -84,6 +87,13 @@ class ConfigField:
             "min_items": self.min_items,
             "max_items": self.max_items,
         }
+        if self.hint_display is not None:
+            data["hint_display"] = self.hint_display
+        if self.copy_text is not None:
+            data["copy_text"] = self.copy_text
+        if self.copy_label is not None:
+            data["copy_label"] = self.copy_label
+        return data
 
 
 @dataclass

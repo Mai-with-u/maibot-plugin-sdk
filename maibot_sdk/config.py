@@ -362,6 +362,12 @@ def _build_field_schema(
     }
     if is_multiple_select:
         field_schema["multiple"] = True
+    if hint_display := _optional_hint_display(json_extra.get("hint_display")):
+        field_schema["hint_display"] = hint_display
+    if copy_text := _optional_str(json_extra.get("copy_text")):
+        field_schema["copy_text"] = copy_text
+    if copy_label := _optional_str(json_extra.get("copy_label")):
+        field_schema["copy_label"] = copy_label
     if i18n := _normalize_i18n(json_extra.get("i18n")):
         field_schema["i18n"] = i18n
     return field_schema
@@ -490,16 +496,41 @@ def _extract_list_item_schema(annotation: Any) -> tuple[str | None, dict[str, di
         for field_name, field_info in nested_class.model_fields.items():
             json_extra = _normalize_json_schema_extra(field_info)
             item_choices, item_multiple = _extract_select_choices(field_info.annotation)
+            item_min, item_max = _extract_numeric_constraints(field_info)
             item_field: dict[str, Any] = {
                 "type": _map_field_type(field_info.annotation),
                 "label": str(json_extra.get("label") or field_info.description or field_name),
                 "placeholder": _optional_str(json_extra.get("placeholder")) or "",
                 "default": default_values.get(field_name),
             }
+            if hint := _optional_str(json_extra.get("hint")):
+                item_field["hint"] = hint
+            if hint_display := _optional_hint_display(json_extra.get("hint_display")):
+                item_field["hint_display"] = hint_display
+            if copy_text := _optional_str(json_extra.get("copy_text")):
+                item_field["copy_text"] = copy_text
+            if copy_label := _optional_str(json_extra.get("copy_label")):
+                item_field["copy_label"] = copy_label
+            if item_min is not None:
+                item_field["min"] = item_min
+            if item_max is not None:
+                item_field["max"] = item_max
+            if (item_step := json_extra.get("step")) is not None:
+                item_field["step"] = item_step
             if item_choices is not None:
                 item_field["choices"] = item_choices
             if item_multiple:
                 item_field["multiple"] = True
+            else:
+                nested_item_type, nested_item_fields = _extract_list_item_schema(field_info.annotation)
+                if nested_item_type is not None:
+                    item_field["item_type"] = nested_item_type
+                    if nested_item_fields is not None:
+                        item_field["item_fields"] = nested_item_fields
+                    if (min_items := json_extra.get("min_items")) is not None:
+                        item_field["min_items"] = min_items
+                    if (max_items := json_extra.get("max_items")) is not None:
+                        item_field["max_items"] = max_items
             if i18n := _normalize_i18n(json_extra.get("i18n")):
                 item_field["i18n"] = i18n
             item_fields[field_name] = item_field
@@ -684,3 +715,28 @@ def _optional_str(value: Any) -> str | None:
         return None
     text = str(value).strip()
     return text or None
+
+
+def _optional_hint_display(value: Any) -> Literal["inline", "popover"] | None:
+    """解析可选的提示展示模式。
+
+    Args:
+        value: 待解析的提示展示模式。
+
+    Returns:
+        Optional[Literal["inline", "popover"]]: 规范化后的模式；空值返回 ``None``。
+
+    Raises:
+        ValueError: 当提供的值不在 ``inline`` / ``popover`` 范围内时抛出。
+    """
+
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    if text == "inline":
+        return "inline"
+    if text == "popover":
+        return "popover"
+    raise ValueError(f"不支持的 hint_display 值: {value!r}，仅允许 'inline' 或 'popover'")

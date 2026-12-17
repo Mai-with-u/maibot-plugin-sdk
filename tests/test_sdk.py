@@ -516,6 +516,105 @@ def test_plugin_config_schema_generation_supports_list_literal_in_object_items()
     assert item_field["default"] == []
 
 
+def test_plugin_config_schema_generation_exports_hint_display_copy_and_item_metadata() -> None:
+    """顶层字段和对象数组子字段应完整导出 hint/hint_display/copy_text/数值与嵌套约束。"""
+
+    class NestedRuleTarget(PluginConfigBase):
+        label: str = Field(
+            default="默认规则",
+            json_schema_extra={"hint": "目标标签说明", "hint_display": "inline"},
+        )
+
+    class RichItemConfig(PluginConfigBase):
+        reply_image: str = Field(
+            default="",
+            json_schema_extra={
+                "label": "固定回复图片文件",
+                "hint": "把图片放进插件 media 目录后填写文件名。",
+                "hint_display": "popover",
+                "copy_text": "/data/plugins/demo_guard/media",
+                "copy_label": "点击复制插件媒体目录",
+            },
+        )
+        weight: float = Field(
+            default=2.5,
+            ge=1.0,
+            le=10.0,
+            json_schema_extra={"label": "权重", "step": 0.5},
+        )
+        port_list: list[int] = Field(
+            default_factory=lambda: [8080],
+            json_schema_extra={"label": "端口列表", "min_items": 1, "max_items": 5},
+        )
+        nested_targets: list[NestedRuleTarget] = Field(default_factory=list)
+        plain_note: str = Field(default="", json_schema_extra={"label": "备注"})
+
+    class RichHintPluginConfig(PluginConfigBase):
+        media_dir: str = Field(
+            default="",
+            json_schema_extra={
+                "label": "媒体根目录",
+                "hint": "存放固定回复素材的根目录。",
+                "hint_display": "popover",
+                "copy_text": "D:\\MaiBot\\plugins\\demo_guard\\media",
+                "copy_label": "点击路径复制",
+            },
+        )
+        plain_field: str = Field(default="ok")
+        rules: list[RichItemConfig] = Field(default_factory=list)
+
+    schema = generate_plugin_config_schema(RichHintPluginConfig, plugin_id="demo.rich_hint")
+    fields = schema["sections"]["general"]["fields"]
+
+    media_field = fields["media_dir"]
+    assert media_field["hint_display"] == "popover"
+    assert media_field["copy_text"] == "D:\\MaiBot\\plugins\\demo_guard\\media"
+    assert media_field["copy_label"] == "点击路径复制"
+
+    plain_field = fields["plain_field"]
+    assert "hint_display" not in plain_field
+    assert "copy_text" not in plain_field
+    assert "copy_label" not in plain_field
+
+    item_fields = fields["rules"]["item_fields"]
+    reply_image = item_fields["reply_image"]
+    assert reply_image["hint"] == "把图片放进插件 media 目录后填写文件名。"
+    assert reply_image["hint_display"] == "popover"
+    assert reply_image["copy_text"] == "/data/plugins/demo_guard/media"
+    assert reply_image["copy_label"] == "点击复制插件媒体目录"
+
+    weight = item_fields["weight"]
+    assert weight["min"] == 1.0
+    assert weight["max"] == 10.0
+    assert weight["step"] == 0.5
+
+    port_list = item_fields["port_list"]
+    assert port_list["item_type"] == "number"
+    assert port_list["min_items"] == 1
+    assert port_list["max_items"] == 5
+
+    nested_targets = item_fields["nested_targets"]
+    assert nested_targets["item_type"] == "object"
+    assert nested_targets["item_fields"]["label"]["hint"] == "目标标签说明"
+    assert nested_targets["item_fields"]["label"]["hint_display"] == "inline"
+
+    plain_note = item_fields["plain_note"]
+    assert "hint" not in plain_note
+    assert "hint_display" not in plain_note
+    assert "copy_text" not in plain_note
+    assert "copy_label" not in plain_note
+
+
+def test_plugin_config_schema_generation_rejects_invalid_hint_display() -> None:
+    """非法的 hint_display 值应显式抛出 ValueError。"""
+
+    class InvalidHintDisplayConfig(PluginConfigBase):
+        token: str = Field(default="", json_schema_extra={"hint_display": "tooltip"})
+
+    with pytest.raises(ValueError, match="hint_display"):
+        generate_plugin_config_schema(InvalidHintDisplayConfig, plugin_id="demo.invalid_hint")
+
+
 def test_plugin_set_config_builds_typed_model() -> None:
     """设置配置后，插件应能暴露强类型配置对象。"""
 

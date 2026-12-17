@@ -790,3 +790,25 @@ class TestCompatRuntimeContracts:
         assert enabled_components == {"demo_plugin.demo_action": plugins_snapshot["demo_plugin"]["components"][0]}
         assert loaded_plugins == ["demo_plugin"]
         assert registered_plugins == ["demo_plugin"]
+
+    def test_legacy_config_field_to_dict_exports_hint_popover_metadata_only_when_set(self):
+        from maibot_sdk.compat.base.config_types import ConfigField
+
+        plain_dict = ConfigField(type=str, default="a", description="普通字段").to_dict()
+        assert "hint_display" not in plain_dict
+        assert "copy_text" not in plain_dict
+        assert "copy_label" not in plain_dict
+
+        rich_dict = ConfigField(
+            type=str,
+            default="b",
+            description="富提示字段",
+            hint="说明文本",
+            hint_display="popover",
+            copy_text="/opt/maibot/media",
+            copy_label="点击复制目录",
+        ).to_dict()
+        assert rich_dict["hint"] == "说明文本"
+        assert rich_dict["hint_display"] == "popover"
+        assert rich_dict["copy_text"] == "/opt/maibot/media"
+        assert rich_dict["copy_label"] == "点击复制目录"
