@@ -210,8 +210,9 @@ def apply_plugin_config_env(
                 resolved_config[field_name] = apply_plugin_config_env(nested_class, current_value)
             continue
 
+        _reject_list_item_env(field_info.annotation)
         env_name = _field_env_name(field_name, field_info)
-        if env_name is not None and not str(current_value or "").strip():
+        if env_name is not None and _is_blank(current_value):
             resolved_config[field_name] = _read_env(env_name)
     return resolved_config
 
@@ -548,6 +549,30 @@ def _extract_select_choices(annotation: Any) -> tuple[list[Any] | None, bool]:
     return item_choices, True
 
 
+def _reject_list_item_env(annotation: Any) -> None:
+    """拒绝在列表元素的字段上声明环境变量。
+
+    Args:
+        annotation: 字段类型注解，不是配置模型列表时直接放行。
+
+    Raises:
+        ValueError: 当列表元素的字段声明了 ``env`` 时抛出。
+    """
+
+    args = get_args(annotation)
+    if get_origin(annotation) is not list or not args or not is_plugin_config_class(args[0]):
+        return
+    for field_name, field_info in cast(type[PluginConfigBase], args[0]).model_fields.items():
+        if "env" in _normalize_json_schema_extra(field_info):
+            raise ValueError(f"列表元素的字段 {field_name} 不支持 env，同一个环境变量无法对应多个元素")
+
+
+def _is_blank(value: Any) -> bool:
+    """判断配置项是否留空。``False``、``0`` 等类型不对的值不算留空，留给配置校验报错。"""
+
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
 def _extract_list_item_schema(annotation: Any) -> tuple[str | None, dict[str, dict[str, Any]] | None]:
     """提取列表字段的元素类型描述。
 
@@ -568,13 +593,12 @@ def _extract_list_item_schema(annotation: Any) -> tuple[str | None, dict[str, di
 
     item_type = args[0]
     if is_plugin_config_class(item_type):
+        _reject_list_item_env(annotation)
         nested_class = cast(type[PluginConfigBase], item_type)
         item_fields: dict[str, dict[str, Any]] = {}
         default_values = build_plugin_default_config(nested_class)
         for field_name, field_info in nested_class.model_fields.items():
             json_extra = _normalize_json_schema_extra(field_info)
-            if "env" in json_extra:
-                raise ValueError(f"列表元素的字段 {field_name} 不支持 env，同一个环境变量无法对应多个元素")
             item_choices, item_multiple = _extract_select_choices(field_info.annotation)
             item_min, item_max = _extract_numeric_constraints(field_info)
             item_field: dict[str, Any] = {

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from maibot_sdk import Field, MaiBotPlugin, PluginConfigBase
-from maibot_sdk.config import generate_plugin_config_schema
+from maibot_sdk.config import apply_plugin_config_env, generate_plugin_config_schema
 
 _ENV_NAME = "DEMO_SERVICE_API_KEY"
 
@@ -117,3 +117,12 @@ def test_list_item_field_cannot_declare_env() -> None:
 
     with pytest.raises(ValueError, match="列表元素"):
         generate_plugin_config_schema(ListConfig)
+    with pytest.raises(ValueError, match="列表元素"):
+        apply_plugin_config_env(ListConfig, {"services": []})
+
+
+@pytest.mark.parametrize("configured", [False, 0, []])
+def test_wrong_type_is_not_treated_as_blank(configured: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(_ENV_NAME, "from-env")
+    resolved = apply_plugin_config_env(DemoConfig, {"service": {"api_key": configured}})
+    assert resolved["service"]["api_key"] == configured
