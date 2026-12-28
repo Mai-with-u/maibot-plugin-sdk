@@ -5,6 +5,17 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 主要功能
+
+- 配置：字段可用 `json_schema_extra={"env": "变量名"}` 声明环境变量，用户没有填写时由 SDK 读取，插件统一从 `self.config` 取值。
+
+### 细节
+
+- 配置：环境变量的值不写回配置文件，也不进入配置页 Schema；Schema 只提供变量名 `env` 和是否已设置 `env_available`。
+- 兼容性：直接使用 `os.getenv()` 的插件不受影响。
+
 ## [2.24.0] - 2026-12-09
 
 ### 主要功能

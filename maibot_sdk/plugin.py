@@ -15,6 +15,7 @@ import logging
 from .components import collect_components, collect_llm_providers
 from .config import (
     PluginConfigBase,
+    apply_plugin_config_env,
     build_plugin_default_config,
     extract_plugin_config_version,
     generate_plugin_config_schema,
@@ -226,7 +227,9 @@ class MaiBotPlugin:
             return
 
         try:
-            self._plugin_config_instance = validate_plugin_config(config_class, normalized_config)
+            # 环境变量的值只进入强类型实例，原始配置字典保持用户填写的内容，避免密钥被写回配置文件
+            effective_config = apply_plugin_config_env(config_class, normalized_config)
+            self._plugin_config_instance = validate_plugin_config(config_class, effective_config)
         except Exception as exc:
             self._plugin_config_instance = None
             self._get_logger().warning(f"插件配置校验失败，将仅保留原始配置字典: {exc}")

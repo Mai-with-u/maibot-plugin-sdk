@@ -328,6 +328,36 @@ SDK 提供以下配置接口：
 - `Literal[...]` 会自动生成 `choices`；若字段类型为 `list[Literal[...]]`，生成的 Schema 会继续使用 `type: "select"`，并额外输出 `multiple: true`。
 - 字段级多语言文本可写入 `json_schema_extra["i18n"]`，结构为 `{locale: {"label": "...", "hint": "...", "placeholder": "..."}}`。WebUI 会优先按当前语言读取 `i18n`，再回退到 `label`、`hint`、`placeholder` 的默认文本。
 
+### 从环境变量读取配置
+
+有些用户习惯把 API Key、代理地址放在系统环境变量里。在配置字段上用 `env` 声明变量名，SDK 会在用户没有填写时读取它：
+
+```python
+from maibot_sdk import Field, PluginConfigBase
+
+class ServiceConfig(PluginConfigBase):
+    api_key: str = Field(
+        default="",
+        description="服务的 API Key",
+        json_schema_extra={
+            "label": "API Key",
+            "x-widget": "password",
+            "env": "DEMO_SERVICE_API_KEY",
+        },
+    )
+```
+
+插件统一从 `self.config` 取值，不需要再写 `os.getenv()`。
+
+- 用户在插件配置里填写的值优先，留空才读取环境变量。环境变量修改后需要重启 MaiBot。
+- 字段类型必须是 `str`，默认值必须是空字符串。列表元素的字段不支持 `env`。
+- 环境变量的值只出现在 `self.config` 里。`get_plugin_config_data()` 和 `on_config_update()` 的 `config_data` 仍是用户填写的内容，需要保存配置时使用它们，不要保存 `self.config` 导出的内容，否则密钥会写进文件。
+- `MAIBOT_` 开头的名称留给主程序，声明时会报错。第三方服务沿用它自己的惯用名称，插件自有的设置加上插件名前缀，避免与其他插件重名。
+- 配置页 Schema 会带上变量名 `env` 和是否已设置 `env_available`，不包含值。
+- 旧版 SDK 会忽略 `env`，插件仍能加载，但不会读取环境变量。插件依赖此功能时，应在清单里提高 SDK 的最低版本。
+
+声明让用户和审核者知道插件会读取什么，并不隔离插件：同一个 Runner 里的其他插件也能读到这些环境变量。
+
 ### 聊天流选择字段
 
 主程序 WebUI 支持 `x-widget: "chat-stream"`。字段类型为 `str` 时单选，`List[str]` 时多选。下拉菜单显示真实会话名称、平台和目标号码，支持搜索，并保留手动输入聊天流 ID 的入口；配置中保存真实 `session_id` 字符串。此控件沿用 SDK 的 UI 元数据协议，无需新增插件能力权限。

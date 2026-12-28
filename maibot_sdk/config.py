@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from typing import Any, ClassVar, Literal, TypeVar, cast, get_args, get_origin
 
 import inspect
+import os
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic.fields import FieldInfo
@@ -23,6 +24,7 @@ __all__ = [
     "Field",
     "PluginConfigVersionError",
     "PluginConfigBase",
+    "apply_plugin_config_env",
     "build_plugin_default_config",
     "extract_plugin_config_version",
     "generate_plugin_config_schema",
@@ -35,6 +37,7 @@ __all__ = [
 PluginConfigT = TypeVar("PluginConfigT", bound="PluginConfigBase")
 _PLUGIN_CONFIG_SECTION_NAME = "plugin"
 _PLUGIN_CONFIG_VERSION_FIELD_NAME = "config_version"
+_HOST_ENV_PREFIX = "MAIBOT_"
 
 
 class PluginConfigVersionError(ValueError):
@@ -176,6 +179,41 @@ def validate_plugin_config(config_class: type[PluginConfigT], config_data: Mappi
     """
 
     return config_class.model_validate(dict(config_data))
+
+
+def apply_plugin_config_env(
+    config_class: type[PluginConfigBase],
+    config_data: Mapping[str, Any],
+) -> dict[str, Any]:
+    """用环境变量补上用户没有填写的配置项。
+
+    只处理以 ``json_schema_extra={"env": "变量名"}`` 声明的字段。用户填写的配置优先，留空时才读取环境变量。
+    返回的是新字典，传入的配置不变，因此取到的值不会随配置写回文件。
+
+    Args:
+        config_class: 插件配置模型类。
+        config_data: 已补齐默认值的配置数据。
+
+    Returns:
+        dict[str, Any]: 补上环境变量后的配置字典。
+
+    Raises:
+        ValueError: 当 ``env`` 声明不合法时抛出。
+    """
+
+    resolved_config = _deep_copy_mapping(config_data)
+    for field_name, field_info in config_class.model_fields.items():
+        current_value = resolved_config.get(field_name)
+        if is_plugin_config_class(field_info.annotation):
+            if isinstance(current_value, Mapping):
+                nested_class = cast(type[PluginConfigBase], field_info.annotation)
+                resolved_config[field_name] = apply_plugin_config_env(nested_class, current_value)
+            continue
+
+        env_name = _field_env_name(field_name, field_info)
+        if env_name is not None and not str(current_value or "").strip():
+            resolved_config[field_name] = _read_env(env_name)
+    return resolved_config
 
 
 def generate_plugin_config_schema(
@@ -368,6 +406,10 @@ def _build_field_schema(
         field_schema["copy_text"] = copy_text
     if copy_label := _optional_str(json_extra.get("copy_label")):
         field_schema["copy_label"] = copy_label
+    if env_name := _field_env_name(field_name, field_info):
+        # 只告诉配置页有没有取到值，值本身不离开 Runner
+        field_schema["env"] = env_name
+        field_schema["env_available"] = bool(_read_env(env_name))
     if i18n := _normalize_i18n(json_extra.get("i18n")):
         field_schema["i18n"] = i18n
     return field_schema
@@ -385,6 +427,42 @@ def _normalize_json_schema_extra(field_info: FieldInfo) -> dict[str, Any]:
 
     json_extra = getattr(field_info, "json_schema_extra", None)
     return dict(json_extra) if isinstance(json_extra, dict) else {}
+
+
+def _field_env_name(field_name: str, field_info: FieldInfo) -> str | None:
+    """读取字段声明的环境变量名。
+
+    Args:
+        field_name: 字段名称，用于错误提示。
+        field_info: Pydantic 字段定义。
+
+    Returns:
+        Optional[str]: 环境变量名；未声明时返回 ``None``。
+
+    Raises:
+        ValueError: 变量名为空、占用主程序前缀，或字段不是默认为空的字符串时抛出。
+    """
+
+    json_extra = _normalize_json_schema_extra(field_info)
+    if "env" not in json_extra:
+        return None
+
+    env_name = json_extra["env"]
+    if not isinstance(env_name, str) or not env_name.strip():
+        raise ValueError(f"配置字段 {field_name} 的 env 必须是非空的环境变量名")
+    env_name = env_name.strip()
+    if env_name.upper().startswith(_HOST_ENV_PREFIX):
+        raise ValueError(f"配置字段 {field_name} 不能使用 {env_name}：{_HOST_ENV_PREFIX} 开头的名称留给主程序")
+    # 默认值不为空时无法区分用户有没有填写，环境变量会永远读不到
+    if field_info.annotation is not str or field_info.get_default(call_default_factory=True) != "":
+        raise ValueError(f"配置字段 {field_name} 声明了 env，类型必须是 str，默认值必须是空字符串")
+    return env_name
+
+
+def _read_env(env_name: str) -> str:
+    """读取环境变量并去掉首尾空白；未设置时返回空字符串。"""
+
+    return os.environ.get(env_name, "").strip()
 
 
 def _normalize_i18n(value: Any) -> dict[str, dict[str, str]] | None:
@@ -495,6 +573,8 @@ def _extract_list_item_schema(annotation: Any) -> tuple[str | None, dict[str, di
         default_values = build_plugin_default_config(nested_class)
         for field_name, field_info in nested_class.model_fields.items():
             json_extra = _normalize_json_schema_extra(field_info)
+            if "env" in json_extra:
+                raise ValueError(f"列表元素的字段 {field_name} 不支持 env，同一个环境变量无法对应多个元素")
             item_choices, item_multiple = _extract_select_choices(field_info.annotation)
             item_min, item_max = _extract_numeric_constraints(field_info)
             item_field: dict[str, Any] = {
