@@ -40,7 +40,7 @@ from .types import (
 )
 
 # Runner 可以直接加载未安装的源码。此值由发版脚本从 pyproject.toml 同步。
-__version__ = "2.24.0"
+__version__ = "2.25.0"
 
 __all__ = [
     "MaiBotPlugin",
