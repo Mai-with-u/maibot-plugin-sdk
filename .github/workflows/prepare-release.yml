@@ -1,0 +1,62 @@
+name: Prepare Release
+run-name: Prepare SDK ${{ inputs.version }} from ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 正式版本号 X.Y.Z，不含 v 前缀
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: prepare-sdk-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Mai-with-u/maibot-plugin-sdk'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          version: "0.11.19"
+      - name: Prepare version, lockfile and release notes
+        run: |
+          uv lock --check
+          uv run --no-project python .github/scripts/release.py --notes "$RUNNER_TEMP/notes.md" prepare -- "$VERSION"
+          uv lock --check
+          git diff --check
+          git diff --stat
+      - name: Open a release PR against main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="release/v$VERSION"
+          open=$(gh pr list --base main --state open --limit 100 --json headRefName,isCrossRepository,url \
+            --jq '.[] | select(.isCrossRepository == false and (.headRefName | startswith("release/"))) | .url')
+          if [[ -n "$open" ]]; then
+            echo "::error::已有待合并的发版 PR $open"
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- pyproject.toml uv.lock maibot_sdk/__init__.py CHANGELOG.md
+          git commit -m "chore: 准备发布 SDK $VERSION"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --title "chore: 发布 SDK $VERSION" \
+            --body-file "$RUNNER_TEMP/notes.md"

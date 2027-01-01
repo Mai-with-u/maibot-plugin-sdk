@@ -275,14 +275,16 @@ my_plugin/
 ```bash
 git clone https://github.com/Mai-with-u/maibot-plugin-sdk.git
 cd maibot-plugin-sdk
-uv sync --extra dev
+uv sync --locked --extra dev
 
-uv run ruff check .           # lint
-uv run ruff format --check .  # 格式检查
-uv run pyright                # 类型检查
-uv run mypy .                 # 类型检查
-uv run pytest -v              # 测试
+uv run --locked --extra dev ruff check maibot_sdk/ .github/scripts/           # lint
+uv run --locked --extra dev ruff format --check maibot_sdk/ .github/scripts/  # 格式检查
+uv run --locked --extra dev pyright                                          # 类型检查
+uv run --locked --extra dev mypy maibot_sdk/                                 # 类型检查
+uv run --locked --extra dev pytest -v                                        # 测试
 ```
+
+完整检查命令见[贡献指南](CONTRIBUTING.md)。维护者请参阅[发版流程](docs/release.md)。
 
 ## 许可证
 

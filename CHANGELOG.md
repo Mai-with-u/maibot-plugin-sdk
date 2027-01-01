@@ -5,6 +5,18 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### 主要功能
+
+- 插件配置支持提示展示方式、复制文本和复制按钮标签，列表项字段也会传递提示与数值约束。
+
+### 细节
+
+- 发送消息时，`return_details=True` 会保留 Host 返回的 `post_delivery_errors`，便于区分发送失败和送达后的处理错误。
+- `llm.embed()`、`llm.transcribe_audio()` 和 `chat.open_session()` 省略参数时，保留 Host 对模型别名及聊天类型的推断。
+- `emoji.get_by_description()` 只返回一个匹配结果，显式传入已弃用的 `limit` 会触发 `DeprecationWarning`。
+
 ## [2.24.0] - 2026-12-09
 
 ### 主要功能
