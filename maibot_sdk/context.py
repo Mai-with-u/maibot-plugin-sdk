@@ -323,10 +323,14 @@ class PluginContext:
                 return result[result_key]
 
         if capability in _DETAILED_SEND_CAPABILITIES and return_details:
-            return {
+            normalized: dict[str, Any] = {
                 "sent": bool(result.get("sent", result.get("success"))),
                 "message_id": result.get("message_id"),
             }
+            raw_errors = result.get("post_delivery_errors")
+            if isinstance(raw_errors, list) and raw_errors:
+                normalized["post_delivery_errors"] = [str(item) for item in raw_errors]
+            return normalized
 
         if capability in _BOOLEAN_SUCCESS_CAPABILITIES:
             return bool(result.get("success"))

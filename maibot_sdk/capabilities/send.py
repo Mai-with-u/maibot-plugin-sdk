@@ -11,11 +11,15 @@ if TYPE_CHECKING:
     from maibot_sdk.context import PluginContext
 
 
-class SendResult(TypedDict):
-    """包含平台最终消息 ID 的发送结果。"""
-
+class _SendResultRequired(TypedDict):
     sent: bool
     message_id: str | None
+
+
+class SendResult(_SendResultRequired, total=False):
+    """包含平台最终消息 ID 的发送结果。"""
+
+    post_delivery_errors: list[str]
 
 
 class SendCapability:

@@ -1267,8 +1267,10 @@ send = self.ctx.send
 | `await send.custom(custom_type, data, stream_id)` | `custom_type: str`, `data: Any` | 发送自定义类型消息 |
 
 默认情况下，所有发送方法继续返回 `bool`。需要取得平台确认的最终消息 ID 时，显式传入
-`return_details=True`，返回值为 `{"sent": bool, "message_id": str | None}`。平台未提供最终 ID
-时 `message_id` 为 `None`，不会回退为 Host 发送前生成的临时 ID。
+`return_details=True`，返回值为 `{"sent": bool, "message_id": str | None}`；若消息已送达
+平台但后续入库或历史同步等步骤出错，还会附带可选的 `"post_delivery_errors": list[str]`
+（同时保持 `sent=True`，避免调用方误判后重复发送）。平台未提供最终 ID 时 `message_id` 为
+`None`，不会回退为 Host 发送前生成的临时 ID。
 
 `send.custom()` 会同时携带 `custom_type/data` 和 `message_type/content` 两套字段名，用于兼容不同版本的 Host 实现。插件侧只需要继续传 `custom_type` 与 `data`。
 

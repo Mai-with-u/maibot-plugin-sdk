@@ -1400,6 +1400,42 @@ def test_send_capability_preserves_details_when_requested():
     ]
 
 
+def test_send_return_details_preserves_post_delivery_errors():
+    """return_details=True 时应保留非空的 post_delivery_errors 且不影响 sent 状态与布尔模式。"""
+    from maibot_sdk.context import PluginContext
+
+    host_errors = ["history failed"]
+    responses: list[dict[str, object]] = [
+        {"success": True, "sent": True, "message_id": "42", "post_delivery_errors": host_errors},
+        {"success": True, "sent": True, "message_id": "43", "post_delivery_errors": host_errors},
+        {"success": True, "sent": True, "message_id": "44", "post_delivery_errors": []},
+        {"success": True, "sent": True, "message_id": "45", "post_delivery_errors": host_errors},
+    ]
+
+    async def fake_rpc_call(method: str, plugin_id: str = "", payload: dict | None = None):
+        assert method == "cap.call"
+        assert plugin_id == "demo"
+        assert payload is not None
+        return responses.pop(0)
+
+    async def main() -> tuple[object, object, object, object]:
+        ctx = PluginContext(plugin_id="demo", rpc_call=fake_rpc_call)
+        text_detail = await ctx.send.text("test", "s", return_details=True)
+        image_detail = await ctx.send.image("img", "s", return_details=True)
+        empty_errors_detail = await ctx.send.text("test", "s", return_details=True)
+        bool_result = await ctx.send.text("test", "s", return_details=False)
+        return text_detail, image_detail, empty_errors_detail, bool_result
+
+    text_detail, image_detail, empty_errors_detail, bool_result = asyncio.run(main())
+
+    assert text_detail == {"sent": True, "message_id": "42", "post_delivery_errors": ["history failed"]}
+    assert isinstance(text_detail, dict)
+    assert text_detail["post_delivery_errors"] is not host_errors
+    assert image_detail == {"sent": True, "message_id": "43", "post_delivery_errors": ["history failed"]}
+    assert empty_errors_detail == {"sent": True, "message_id": "44"}
+    assert bool_result is True
+
+
 def test_emoji_delete_forwards_keep_desc_argument():
     from maibot_sdk.context import PluginContext
 
