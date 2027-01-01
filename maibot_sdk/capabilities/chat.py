@@ -93,7 +93,7 @@ class ChatCapability:
     async def open_session(
         self,
         platform: str = "qq",
-        chat_type: str = "private",
+        chat_type: str | None = None,
         *,
         user_id: str = "",
         group_id: str = "",
@@ -105,7 +105,8 @@ class ChatCapability:
 
         Args:
             platform: 平台标识，例如 ``qq``。
-            chat_type: 聊天类型，支持 ``private`` 或 ``group``。
+            chat_type: 聊天类型，支持 ``private`` 或 ``group``；省略时由 Host
+                按 ``type`` 别名或 ``group_id`` 推断，默认 ``private``。
             user_id: 私聊目标用户 ID。
             group_id: 群聊目标群 ID。
             account_id: 可选的平台账号 ID，用于多账号路由。
@@ -113,13 +114,15 @@ class ChatCapability:
             **kwargs: Host 支持的额外参数。
         """
 
-        return await self._ctx.call_capability(
-            "chat.open_session",
+        payload: dict[str, Any] = dict(kwargs)
+        payload.update(
             platform=platform,
-            chat_type=chat_type,
             user_id=user_id,
             group_id=group_id,
             account_id=account_id,
             scope=scope,
-            **kwargs,
         )
+        # 仅在显式指定 chat_type 时发送，避免默认值覆盖 Host 支持的 type 别名或按 group_id 的推断。
+        if chat_type:
+            payload["chat_type"] = chat_type
+        return await self._ctx.call_capability("chat.open_session", **payload)

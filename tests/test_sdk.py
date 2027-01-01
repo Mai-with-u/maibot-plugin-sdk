@@ -7,6 +7,7 @@ from typing import Any, Literal, cast
 import asyncio
 
 import pytest
+import warnings
 
 from maibot_sdk import (
     API,
@@ -868,11 +869,126 @@ def test_llm_transcribe_audio_encodes_bytes():
             "llm.transcribe_audio",
             {
                 "audio_base64": "dm9pY2UtYnl0ZXM=",
-                "task_name": "voice",
-                "model": "",
-                "model_name": "",
             },
         )
+    ]
+
+
+def test_llm_embed_and_transcribe_omit_default_task_name_when_aliases_used():
+    """embed 与 transcribe_audio 省略 task_name 时不得发送默认值，以免覆盖 model/model_name。"""
+    from maibot_sdk.context import PluginContext
+
+    captured: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_rpc_call(method: str, plugin_id: str = "", payload: dict | None = None):
+        assert method == "cap.call"
+        assert payload is not None
+        captured.append((payload["capability"], dict(payload["args"])))
+        return {"success": True}
+
+    async def main() -> None:
+        ctx = PluginContext(plugin_id="demo", rpc_call=fake_rpc_call)
+        await ctx.llm.embed(text="hello", model="alt")
+        await ctx.llm.embed(text="hello", model_name="alt")
+        await ctx.llm.embed(text="hello", task_name="custom")
+        await ctx.llm.transcribe_audio(b"voice-bytes", model="alt")
+        await ctx.llm.transcribe_audio(b"voice-bytes", model_name="alt")
+        await ctx.llm.transcribe_audio(b"voice-bytes", task_name="custom")
+
+    asyncio.run(main())
+
+    assert captured[0] == (
+        "llm.embed",
+        {"text": "hello", "texts": None, "max_concurrent": None, "model": "alt"},
+    )
+    assert "task_name" not in captured[0][1]
+    assert captured[1] == (
+        "llm.embed",
+        {"text": "hello", "texts": None, "max_concurrent": None, "model_name": "alt"},
+    )
+    assert "task_name" not in captured[1][1]
+    assert captured[2] == (
+        "llm.embed",
+        {"text": "hello", "texts": None, "max_concurrent": None, "task_name": "custom"},
+    )
+    assert captured[3] == (
+        "llm.transcribe_audio",
+        {"audio_base64": "dm9pY2UtYnl0ZXM=", "model": "alt"},
+    )
+    assert "task_name" not in captured[3][1]
+    assert captured[4] == (
+        "llm.transcribe_audio",
+        {"audio_base64": "dm9pY2UtYnl0ZXM=", "model_name": "alt"},
+    )
+    assert "task_name" not in captured[4][1]
+    assert captured[5] == (
+        "llm.transcribe_audio",
+        {"audio_base64": "dm9pY2UtYnl0ZXM=", "task_name": "custom"},
+    )
+
+
+def test_chat_open_session_omits_default_chat_type_for_type_alias_and_group_inference():
+    """open_session 未显式指定 chat_type 时不得填充默认值，以免覆盖 type 别名或按 group_id 推断。"""
+    from maibot_sdk.context import PluginContext
+
+    captured: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_rpc_call(method: str, plugin_id: str = "", payload: dict | None = None):
+        assert method == "cap.call"
+        assert payload is not None
+        captured.append((payload["capability"], dict(payload["args"])))
+        return {"success": True}
+
+    async def main() -> None:
+        ctx = PluginContext(plugin_id="demo", rpc_call=fake_rpc_call)
+        await ctx.chat.open_session(type="group", group_id="g")
+        await ctx.chat.open_session(group_id="g")
+        await ctx.chat.open_session("qq", "group", group_id="g")
+        await ctx.chat.open_session(chat_type="private", user_id="u")
+
+    asyncio.run(main())
+
+    assert captured[0] == (
+        "chat.open_session",
+        {"platform": "qq", "user_id": "", "group_id": "g", "account_id": "", "scope": "", "type": "group"},
+    )
+    assert "chat_type" not in captured[0][1]
+    assert captured[1] == (
+        "chat.open_session",
+        {"platform": "qq", "user_id": "", "group_id": "g", "account_id": "", "scope": ""},
+    )
+    assert "chat_type" not in captured[1][1]
+    assert captured[2][1]["chat_type"] == "group"
+    assert captured[3][1]["chat_type"] == "private"
+
+
+def test_emoji_get_by_description_omits_limit_and_warns_when_passed():
+    """emoji.get_by_description 不再向 Host 传递无效的 limit，显式传入时给出弃用告警。"""
+    from maibot_sdk.context import PluginContext
+
+    captured: list[tuple[str, dict[str, Any]]] = []
+
+    async def fake_rpc_call(method: str, plugin_id: str = "", payload: dict | None = None):
+        assert method == "cap.call"
+        assert payload is not None
+        captured.append((payload["capability"], dict(payload["args"])))
+        return {"success": True, "emoji": None}
+
+    async def main() -> None:
+        ctx = PluginContext(plugin_id="demo", rpc_call=fake_rpc_call)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            await ctx.emoji.get_by_description("happy")
+        assert not [item for item in caught if issubclass(item.category, DeprecationWarning)]
+
+        with pytest.warns(DeprecationWarning, match="limit"):
+            await ctx.emoji.get_by_description("happy", limit=3)
+
+    asyncio.run(main())
+
+    assert captured == [
+        ("emoji.get_by_description", {"description": "happy"}),
+        ("emoji.get_by_description", {"description": "happy"}),
     ]
 
 

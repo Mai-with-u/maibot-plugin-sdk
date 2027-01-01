@@ -143,7 +143,7 @@ class LLMCapability:
         text: str | None = None,
         *,
         texts: List[str] | None = None,
-        task_name: str = "embedding",
+        task_name: str | None = None,
         model: str = "",
         model_name: str = "",
         max_concurrent: int | None = None,
@@ -154,7 +154,7 @@ class LLMCapability:
         Args:
             text: 单条文本。
             texts: 多条文本。``text`` 与 ``texts`` 只能传入一个。
-            task_name: 模型任务名，默认使用 ``embedding``。
+            task_name: 模型任务名；省略时由 Host 使用 ``model``/``model_name`` 别名或默认 ``embedding`` 任务。
             model: 兼容 Host 的模型任务别名。
             model_name: 兼容 Host 的模型任务别名。
             max_concurrent: 批量嵌入时的最大并发数。
@@ -165,16 +165,19 @@ class LLMCapability:
             批量文本通常包含 ``results``。
         """
 
-        result = await self._ctx.call_capability(
-            "llm.embed",
+        payload: Dict[str, Any] = dict(kwargs)
+        payload.update(
             text=text,
             texts=texts,
-            task_name=task_name,
-            model=model,
-            model_name=model_name,
             max_concurrent=max_concurrent,
-            **kwargs,
         )
+        if task_name:
+            payload["task_name"] = task_name
+        if model:
+            payload["model"] = model
+        if model_name:
+            payload["model_name"] = model_name
+        result = await self._ctx.call_capability("llm.embed", **payload)
         if isinstance(result, dict):
             return result
         return {}
@@ -185,7 +188,7 @@ class LLMCapability:
         *,
         audio_base64: str = "",
         voice_base64: str = "",
-        task_name: str = "voice",
+        task_name: str | None = None,
         model: str = "",
         model_name: str = "",
         **kwargs: Any,
@@ -196,7 +199,7 @@ class LLMCapability:
             audio: 音频字节，或已编码的 Base64/Data URL 字符串。
             audio_base64: 已编码的音频 Base64。
             voice_base64: ``audio_base64`` 的兼容别名。
-            task_name: 模型任务名，默认使用 Host 的 ``voice`` 任务。
+            task_name: 模型任务名；省略时由 Host 使用 ``model``/``model_name`` 别名或默认 ``voice`` 任务。
             model: 兼容 Host 的模型任务别名。
             model_name: 兼容 Host 的模型任务别名。
             **kwargs: Host 支持的额外参数。
@@ -215,11 +218,12 @@ class LLMCapability:
         elif voice_base64:
             payload["voice_base64"] = voice_base64
 
-        payload.update(
-            task_name=task_name,
-            model=model,
-            model_name=model_name,
-        )
+        if task_name:
+            payload["task_name"] = task_name
+        if model:
+            payload["model"] = model
+        if model_name:
+            payload["model_name"] = model_name
         result = await self._ctx.call_capability("llm.transcribe_audio", **payload)
         if isinstance(result, dict):
             return result

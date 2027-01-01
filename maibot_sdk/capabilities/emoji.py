@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -28,12 +29,22 @@ class EmojiCapability:
             count=count,
         )
 
-    async def get_by_description(self, description: str, limit: int = 5) -> Any:
-        """根据描述搜索表情包"""
+    async def get_by_description(self, description: str, limit: int | None = None) -> Any:
+        """根据描述匹配单个最合适的表情包。
+
+        Args:
+            description: 表情情绪或描述文本。
+            limit: 已弃用且在 Host 中不生效；接口始终返回单个匹配结果，显式传入时会触发 ``DeprecationWarning``。
+        """
+        if limit is not None:
+            warnings.warn(
+                "emoji.get_by_description() 的 limit 参数已弃用且不会生效，Host 始终返回单个匹配结果。",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         return await self._ctx.call_capability(
             "emoji.get_by_description",
             description=description,
-            limit=limit,
         )
 
     async def get_count(self) -> Any:

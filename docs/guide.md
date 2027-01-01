@@ -1526,7 +1526,7 @@ emoji = self.ctx.emoji
 | 方法 | 说明 |
 |------|------|
 | `await emoji.get_random(count)` | 随机获取表情包 |
-| `await emoji.get_by_description(description, limit)` | 按描述搜索 |
+| `await emoji.get_by_description(description)` | 按描述匹配单个最合适的表情包 |
 | `await emoji.get_count()` | 获取总数 |
 | `await emoji.get_info()` | 获取统计信息 |
 | `await emoji.get_emotions()` | 获取情感标签列表 |
