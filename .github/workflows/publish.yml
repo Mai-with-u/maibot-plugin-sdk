@@ -1,31 +1,88 @@
-name: Publish to PyPI
+name: Main CI and release
 
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
-permissions:
-  id-token: write
+permissions: {}
 
 jobs:
+  ci:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release-pr:
+    needs: ci
+    if: github.repository == 'Mai-with-u/maibot-plugin-sdk' && needs.ci.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require a merged release PR for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.ci.outputs.version }}
+          ARTIFACT_ID: ${{ needs.ci.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::CI 未提供有效的分发包产物 ID"
+            exit 1
+          fi
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "release/v$VERSION" --arg sha "$GITHUB_SHA" '
+              .[] | select(.merged_at != null and .merge_commit_sha == $sha and
+                .base.ref == "main" and .head.repo.full_name == $repo and .head.ref == $branch) | .html_url')
+          if [[ -z "$pr" ]]; then
+            echo "::error::提交 $GITHUB_SHA 缺少来自本仓库 release/v$VERSION 的已合并 PR"
+            exit 1
+          fi
+          echo "SDK $VERSION，提交 $GITHUB_SHA，产物 $ARTIFACT_ID，发版 PR $pr"
+
   publish:
+    name: Publish SDK ${{ needs.ci.outputs.version }} to PyPI
+    needs: [ci, release-pr]
     runs-on: ubuntu-latest
     environment: pypi
+    permissions:
+      id-token: write
+    concurrency:
+      group: sdk-pypi
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          python-version: "3.12"
+          artifact-ids: ${{ needs.ci.outputs.artifact_id }}
+          merge-multiple: true
+      - name: Publish verified wheel and sdist
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-      - name: Install build tools
-        run: pip install build
-
-      - name: Build package
-        run: python -m build
-
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+  release:
+    needs: [ci, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ci.outputs.artifact_id }}
+          merge-multiple: true
+      - name: Tag the published commit and create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.ci.outputs.version }}
+        run: |
+          set -euo pipefail
+          refs="repos/$GITHUB_REPOSITORY/git"
+          existing=$(gh api "$refs/matching-refs/tags/$TAG" |
+            jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .object.sha')
+          if [[ -z "$existing" ]]; then
+            gh api -X POST "$refs/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          elif [[ "$existing" != "$GITHUB_SHA" ]]; then
+            echo "::error::$TAG 已指向 $existing，预期为 $GITHUB_SHA"
+            exit 1
+          fi
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md

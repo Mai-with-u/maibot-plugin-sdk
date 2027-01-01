@@ -764,9 +764,18 @@ def test_capability_classes_importable():
 
 
 def test_version():
+    from pathlib import Path
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
     import maibot_sdk
 
-    assert maibot_sdk.__version__ == "2.24.0"
+    project = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    assert maibot_sdk.__version__ == tomllib.loads(project.read_text(encoding="utf-8"))["project"]["version"]
 
 
 def test_llm_generate_omits_unset_generation_options():
