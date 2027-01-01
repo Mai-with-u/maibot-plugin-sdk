@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import tomllib
@@ -138,6 +139,49 @@ def check_change(previous: str, branch: str, version: str) -> str:
     return released
 
 
+def merged_release_head(repo: str, sha: str, version: str) -> str:
+    branch = f"release/v{version}"
+    pulls = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"]))
+    matches = [
+        pr
+        for pr in pulls
+        if pr["merged_at"]
+        and pr["merge_commit_sha"] == sha
+        and pr["base"]["ref"] == "main"
+        and pr["head"]["repo"] is not None
+        and pr["head"]["repo"]["full_name"] == repo
+        and pr["head"]["ref"] == branch
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"提交 {sha} 应唯一对应本仓库 {branch} 合入 main 的 PR，实际匹配 {len(matches)} 个")
+    print(f"发版 PR {matches[0]['html_url']}")
+    return matches[0]["head"]["sha"]
+
+
+def check_release_tree(version: str, branch: str, pr_head: str) -> None:
+    """PR 预合并提交和 main 正式提交都必须与同一发版分支提交的文件树一致。"""
+    sha, tree = subprocess.check_output(["git", "rev-parse", "HEAD", "HEAD^{tree}"], text=True).split()
+    if sha != os.environ["GITHUB_SHA"]:
+        raise ValueError(f"检出提交 {sha} 与事件提交 {os.environ['GITHUB_SHA']} 不一致")
+    if branch:
+        if not re.fullmatch(r"[0-9a-f]{40}", pr_head):
+            raise ValueError(f"无效的发版 PR 提交 {pr_head!r}")
+        expected = subprocess.check_output(["git", "rev-parse", f"{pr_head}^{{tree}}"], text=True).strip()
+    else:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        pr_head = merged_release_head(repo, sha, version)
+        # Squash 合并后原提交不一定在 main 的历史中，按 PR 记录的 SHA 读取。
+        expected = subprocess.check_output(
+            ["gh", "api", f"repos/{repo}/git/commits/{pr_head}", "--jq", ".tree.sha"], text=True
+        ).strip()
+    print(f"发版 PR 提交 {pr_head}，文件树 {expected}")
+    print(f"检出提交 {sha}，文件树 {tree}")
+    if tree != expected:
+        if branch:
+            raise ValueError("预合并提交与发版分支的文件树不一致，请同步最新 main 并重新运行 CI")
+        raise ValueError("main 合并提交与发版 PR 的文件树不一致，发布已中止，请核对这两个提交的差异")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--notes", type=Path, required=True, help="输出当前版本的 Markdown 正文")
@@ -146,6 +190,7 @@ def main() -> None:
     check = commands.add_parser("check")
     check.add_argument("--base", required=True, help="PR 基线或推送前的 main 提交 SHA")
     check.add_argument("--branch", default="", help="PR 来源分支")
+    check.add_argument("--pr-head", default="", help="PR 来源分支的提交 SHA")
     check.add_argument("--output", type=Path, required=True, help="GitHub Actions 步骤输出文件")
     args = parser.parse_args()
     if args.command == "prepare":
@@ -157,6 +202,8 @@ def main() -> None:
         previous = project_version(base)
         version = check_versions()
         notes = check_change(previous, args.branch, version)
+        if notes:
+            check_release_tree(version, args.branch, args.pr_head)
         print(f"基线 {args.base}，版本 {previous} -> {version}，发版={bool(notes)}")
         with args.output.open("a", encoding="utf-8") as output:
             print(f"version={version if notes else ''}", file=output)

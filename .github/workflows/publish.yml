@@ -1,49 +1,66 @@
-name: Main CI and release
+name: Publish SDK
 
 on:
   push:
     branches: [main]
+    paths: [pyproject.toml]
 
 permissions: {}
 
 jobs:
-  ci:
-    permissions:
-      contents: read
-    uses: ./.github/workflows/ci.yml
-
-  release-pr:
-    needs: ci
-    if: github.repository == 'Mai-with-u/maibot-plugin-sdk' && needs.ci.outputs.version != ''
+  package:
+    if: github.repository == 'Mai-with-u/maibot-plugin-sdk'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      artifact_id: ${{ steps.artifact.outputs.id }}
     steps:
-      - name: Require a merged release PR for this exact commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          version: "0.11.19"
+      - name: Check version, merged release PR and tested Git tree
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.ci.outputs.version }}
-          ARTIFACT_ID: ${{ needs.ci.outputs.artifact_id }}
+          BASE: ${{ github.event.before }}
         run: |
-          set -euo pipefail
+          uv run --no-project python .github/scripts/release.py --notes "$RUNNER_TEMP/sdk/notes.md" \
+            check --base "$BASE" --output "$GITHUB_OUTPUT"
+      - name: Build and test both distributions from main
+        if: steps.release.outputs.version != ''
+        run: bash .github/scripts/build-dist.sh "$RUNNER_TEMP/sdk/dist"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.release.outputs.version != ''
+        id: upload
+        with:
+          name: sdk-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sdk/
+          if-no-files-found: error
+      - name: Record verified package ID
+        if: steps.release.outputs.version != ''
+        id: artifact
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: |
           if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo "::error::CI 未提供有效的分发包产物 ID"
+            echo "::error::未获得有效的分发包产物 ID"
             exit 1
           fi
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
-            jq -r --arg repo "$GITHUB_REPOSITORY" --arg branch "release/v$VERSION" --arg sha "$GITHUB_SHA" '
-              .[] | select(.merged_at != null and .merge_commit_sha == $sha and
-                .base.ref == "main" and .head.repo.full_name == $repo and .head.ref == $branch) | .html_url')
-          if [[ -z "$pr" ]]; then
-            echo "::error::提交 $GITHUB_SHA 缺少来自本仓库 release/v$VERSION 的已合并 PR"
-            exit 1
-          fi
-          echo "SDK $VERSION，提交 $GITHUB_SHA，产物 $ARTIFACT_ID，发版 PR $pr"
+          echo "提交 $GITHUB_SHA，分发包产物 $ARTIFACT_ID"
+          echo "id=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"
 
   publish:
-    name: Publish SDK ${{ needs.ci.outputs.version }} to PyPI
-    needs: [ci, release-pr]
+    name: Publish SDK ${{ needs.package.outputs.version }} to PyPI
+    needs: package
+    if: needs.package.outputs.version != ''
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -54,26 +71,26 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.ci.outputs.artifact_id }}
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
           merge-multiple: true
       - name: Publish verified wheel and sdist
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   release:
-    needs: [ci, publish]
+    needs: [package, publish]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          artifact-ids: ${{ needs.ci.outputs.artifact_id }}
+          artifact-ids: ${{ needs.package.outputs.artifact_id }}
           merge-multiple: true
       - name: Tag the published commit and create the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: v${{ needs.ci.outputs.version }}
+          TAG: v${{ needs.package.outputs.version }}
         run: |
           set -euo pipefail
           refs="repos/$GITHUB_REPOSITORY/git"
