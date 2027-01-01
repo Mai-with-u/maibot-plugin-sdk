@@ -2,6 +2,7 @@
 # 从独立环境导入实际构建的包，避免仓库源码或可编辑安装遮住错误。
 set -euo pipefail
 
+uv build --no-create-gitignore --out-dir "$1"
 dist=$(cd "$1" && pwd)
 version=$(uv version --short)
 shopt -s nullglob dotglob

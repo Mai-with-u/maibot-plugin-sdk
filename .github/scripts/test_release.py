@@ -2,6 +2,7 @@
 
 from contextlib import chdir
 from io import BytesIO
+from json import dumps
 from pathlib import Path
 from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
@@ -112,3 +113,66 @@ class ReleaseTest(TestCase):
         with patch("release.subprocess.run", side_effect=fail_after_write), self.assertRaises(CalledProcessError):
             release.prepare("2.10.0")
         self.assertEqual(release.check_versions(), "2.9.0")
+
+
+class ReleaseTreeTest(TestCase):
+    repo = "owner/sdk"
+    branch = "release/v2.10.0"
+    head = "a" * 40
+    sha = "b" * 40
+    tree = "c" * 40
+    checkout = f"{sha}\n{tree}\n"
+
+    def setUp(self) -> None:
+        self.enterContext(patch.dict("os.environ", GITHUB_REPOSITORY=self.repo, GITHUB_SHA=self.sha))
+        self.read = self.enterContext(patch("release.subprocess.check_output"))
+        self.pr = {
+            "merged_at": "2026-01-01T00:00:00Z",
+            "merge_commit_sha": self.sha,
+            "base": {"ref": "main"},
+            "head": {"repo": {"full_name": self.repo}, "ref": self.branch, "sha": self.head},
+            "html_url": "https://github.com/owner/sdk/pull/1",
+        }
+
+    def test_pr_requires_the_tested_merge_tree_to_match_its_head(self) -> None:
+        self.read.side_effect = [self.checkout, self.tree, self.checkout, "d" * 40]
+        release.check_release_tree("2.10.0", self.branch, self.head)
+        self.read.assert_called_with(["git", "rev-parse", f"{self.head}^{{tree}}"], text=True)
+        with self.assertRaisesRegex(ValueError, "文件树不一致"):
+            release.check_release_tree("2.10.0", self.branch, self.head)
+
+    def test_squash_can_change_commit_but_not_tree(self) -> None:
+        pulls = dumps([self.pr])
+        self.read.side_effect = [self.checkout, pulls, self.tree, self.checkout, pulls, "d" * 40]
+        release.check_release_tree("2.10.0", "", "")
+        self.read.assert_called_with(
+            ["gh", "api", f"repos/{self.repo}/git/commits/{self.head}", "--jq", ".tree.sha"], text=True
+        )
+        with self.assertRaisesRegex(ValueError, "文件树不一致"):
+            release.check_release_tree("2.10.0", "", "")
+
+    def test_only_one_matching_merged_release_pr_is_accepted(self) -> None:
+        head = self.pr["head"]
+        for pulls in (
+            [],
+            [self.pr, self.pr],
+            [dict(self.pr, merged_at=None)],
+            [dict(self.pr, merge_commit_sha=self.head)],
+            [dict(self.pr, base={"ref": "dev"})],
+            [dict(self.pr, head=dict(head, ref="release/v2.9.0"))],
+            [dict(self.pr, head=dict(head, repo={"full_name": "fork/sdk"}))],
+        ):
+            with self.subTest(pulls=pulls), self.assertRaisesRegex(ValueError, "实际匹配"):
+                self.read.return_value = dumps(pulls)
+                release.merged_release_head(self.repo, self.sha, "2.10.0")
+
+    def test_wrong_checkout_is_rejected_before_looking_up_the_pr(self) -> None:
+        self.read.return_value = f"{self.head}\n{self.tree}\n"
+        with self.assertRaisesRegex(ValueError, "事件提交"):
+            release.check_release_tree("2.10.0", "", "")
+        self.read.assert_called_once()
+
+    def test_github_api_error_is_fatal(self) -> None:
+        self.read.side_effect = [self.checkout, CalledProcessError(1, ["gh", "api"])]
+        with self.assertRaises(CalledProcessError):
+            release.check_release_tree("2.10.0", "", "")
